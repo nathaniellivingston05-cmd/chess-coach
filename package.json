@@ -1,0 +1,10 @@
+{
+  "name": "chess-coach",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Daily chess.com blitz coaching report: Stockfish 19 analysis + HTML report",
+  "license": "MIT",
+  "dependencies": {
+    "stockfish": "19.0.2"
+  }
+}

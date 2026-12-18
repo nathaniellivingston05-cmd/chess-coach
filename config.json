@@ -1,0 +1,9 @@
+{
+  "username": "AlQaedaMember",
+  "timezone": "America/Edmonton",
+  "time_class": "blitz",
+  "low_clock_seconds": 20,
+  "max_boards": 5,
+  "max_boards_per_game": 2,
+  "rating_band": "450-550"
+}

@@ -1,0 +1,7 @@
+node_modules/
+__pycache__/
+*.pyc
+# per-day bulk outputs are regenerable; history.jsonl, report.json and notes.json are committed
+data/*/games.json
+data/*/boards/
+data/*/site/
