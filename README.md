@@ -16,7 +16,7 @@ TASK_PROMPT.md    the prompt the scheduled task runs (self-bootstrapping)
 
 ```bash
 git clone <this repo> chess-coach && cd chess-coach
-./setup.sh
+bash setup.sh
 python3 analyze.py                 # yesterday, in the configured timezone
 python3 analyze.py 2026-12-17      # a specific day
 # write data/2026-12-17/notes.json  (see schema below)
