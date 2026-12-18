@@ -57,41 +57,65 @@ def _xlabels(hist):
     return [date.fromisoformat(h["date"]).strftime("%-d %b") for h in hist]
 
 
-def _series(ax, x, ys, color, label=None, pct=False):
+def _series(ax, x, ys, color, label=None, pct=False, below=False):
     pts = [(i, y) for i, y in zip(x, ys) if y is not None]
     if not pts:
         return
     xs, vals = zip(*pts)
     ax.plot(xs, vals, color=color, linewidth=2, marker="o", markersize=5, markeredgecolor="white",
             markeredgewidth=1.5, solid_capstyle="round")
-    if label:
-        ax.annotate(label, (xs[-1], vals[-1]), xytext=(6, 0), textcoords="offset points", va="center",
-                    fontsize=8.5, color=INK)
     v = vals[-1]
-    ax.annotate(f"{v:.0%}" if pct else f"{v:g}", (xs[-1], vals[-1]), xytext=(0, 7), textcoords="offset points",
-                ha="center", fontsize=8.5, color=INK)
+    txt = f"{v:.0%}" if pct else f"{v:g}"
+    if label:
+        # name + value side by side at the line end, pushed up or down to avoid a neighbour
+        ax.annotate(f"{label} {txt}", (xs[-1], vals[-1]), xytext=(6, -9 if below else 6), textcoords="offset points",
+                    va="center", fontsize=8.5, color=INK)
+    else:
+        ax.annotate(txt, (xs[-1], vals[-1]), xytext=(0, -13 if below else 7),
+                    textcoords="offset points", ha="center", fontsize=8.5, color=INK)
 
 
-def _running_avg(vals):
+def _running_avg(vals, weights):
+    """Running average weighted by games played, so a one-game day does not swing it."""
     out, acc, n = [], 0.0, 0
-    for v in vals:
+    for v, w in zip(vals, weights):
         if v is None:
             out.append(None)
             continue
-        acc, n = acc + v, n + 1
-        out.append(acc / n)
+        acc, n = acc + v * w, n + w
+        out.append(acc / n if n else None)
     return out
 
 
-def chart(hist, out: Path, name: str, title: str, series: list[tuple[str, str, str]], pct=False, avg_of=None):
-    """series: list of (history key, colour, direct label or '')."""
+def chart(hist, out: Path, name: str, title: str, series: list[tuple[str, str, str]], pct=False, avg_of=None,
+          per_game=False, from_zero=True):
+    """series: list of (history key, colour, direct label or ''). per_game divides each value by that day's games."""
     fig, ax = plt.subplots(figsize=(6.4, 3.0), dpi=160)
     x = list(range(len(hist)))
     _style(ax, title)
+
+    def vals(key):
+        out = []
+        for h in hist:
+            v = h.get(key)
+            if v is not None and per_game:
+                v = round(v / max(1, h.get("games", 1)), 2)
+            out.append(v)
+        return out
+
+    ra = _running_avg([h.get(avg_of) for h in hist], [h.get("games", 1) for h in hist]) if avg_of else None
+    lasts = {key: next((v for v in reversed(vals(key)) if v is not None), None) for key, _, _ in series}
     for key, colour, label in series:
-        _series(ax, x, [h.get(key) for h in hist], colour, label or None, pct=pct)
-    if avg_of:
-        ra = _running_avg([h.get(avg_of) for h in hist])
+        last = lasts[key]
+        others = [v for k, v in lasts.items() if k != key and v is not None]
+        if ra and ra[-1] is not None and last is not None:
+            below = ra[-1] >= last
+        elif others and last is not None:
+            below = last < max(others)          # the lower of two close lines takes the lower label
+        else:
+            below = False
+        _series(ax, x, vals(key), colour, label or None, pct=pct, below=below)
+    if ra:
         ax.plot(x, ra, color=INK2, linewidth=1.2, linestyle=(0, (3, 3)))
         ax.annotate("running avg", (x[-1], ra[-1]), xytext=(6, 0), textcoords="offset points", va="center",
                     fontsize=8, color=INK2)
@@ -102,7 +126,12 @@ def chart(hist, out: Path, name: str, title: str, series: list[tuple[str, str, s
         for i, lab in enumerate(ax.get_xticklabels()):
             lab.set_visible(i % step == 0 or i == len(hist) - 1)
     ax.set_xlim(-0.5, len(hist) - 0.5 + (1.2 if any(s[2] for s in series) or avg_of else 0.3))
-    ax.set_ylim(bottom=0)
+    if from_zero:
+        ax.set_ylim(bottom=0)
+    else:
+        lo, hi = ax.get_ylim()
+        pad = (hi - lo) * 0.25 or 10
+        ax.set_ylim(lo - pad, hi + pad)
     if pct:
         ax.set_ylim(0, 1.05)
         ax.set_yticks([0, .25, .5, .75, 1])
@@ -117,9 +146,9 @@ def build_charts(hist, out: Path) -> list[tuple[str, str]]:
     charts = []
     charts.append((chart(hist, out, "chart_blunders.png", "Blunders per game", [("blunders_per_game", BLUE, "")],
                          avg_of="blunders_per_game"), "Blunders per game, with the running average dashed."))
-    charts.append((chart(hist, out, "chart_pieces.png", "Pieces hung vs free pieces missed (per day)",
-                         [("hung_pieces", BLUE, "hung"), ("missed_free_pieces", ORANGE, "missed")]),
-                   "Blue: own pieces left to be taken. Orange: opponent pieces that could have been taken for free."))
+    charts.append((chart(hist, out, "chart_pieces.png", "Pieces hung vs free pieces missed (per game)",
+                         [("hung_pieces", BLUE, "hung"), ("missed_free_pieces", ORANGE, "missed")], per_game=True),
+                   "Per game. Blue: own pieces left to be taken. Orange: opponent pieces that could have been taken for free."))
     charts.append((chart(hist, out, "chart_colour.png", "Win rate by colour",
                          [("white_win_rate", BLUE, "white"), ("black_win_rate", ORANGE, "black")], pct=True),
                    "Share of games won as White (blue) and as Black (orange)."))
@@ -128,7 +157,7 @@ def build_charts(hist, out: Path) -> list[tuple[str, str]]:
                    "Share of games where the clock dropped under 20 seconds."))
     charts.append((chart(hist, out, "chart_streak.png", "Longest losing streak in the session",
                          [("longest_loss_streak", BLUE, "")]), "Consecutive losses; a proxy for playing on while tilted."))
-    charts.append((chart(hist, out, "chart_rating.png", "Rating at end of session", [("rating_end", BLUE, "")]),
+    charts.append((chart(hist, out, "chart_rating.png", "Rating at end of session", [("rating_end", BLUE, "")], from_zero=False),
                    "Blitz rating after the last game of the day."))
     return charts
 
